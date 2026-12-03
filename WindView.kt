@@ -2,7 +2,6 @@ package com.thek.cliente
 
 import android.content.Context
 import android.graphics.*
-import android.os.Build
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -48,7 +47,6 @@ class WindView(ctx: Context) : View(ctx) {
     private var ly = 0f
     private var vx = 0f
     private var vy = 0f
-    private var blurred = false
     private var startScale = 1f
     private var pinch = 1f
     private var moved = false
@@ -116,6 +114,7 @@ class WindView(ctx: Context) : View(ctx) {
 
     fun applyPrefs() {
         val p = Prefs.get(context)
+        Th.load(context)
         scale = p.getInt("scale", 100) / 100f
         op = p.getInt("opacity", 60) / 100f
         collapsed = p.getBoolean("collapsed", false)
@@ -123,13 +122,18 @@ class WindView(ctx: Context) : View(ctx) {
         val keys = listOf("show_fps", "show_ram", "show_cpu", "show_gpu", "show_game")
         rows = keys.withIndex().filter { p.getBoolean(it.value, true) }.map { it.index }
         bh = musicTop() + (if (showMusic) mh else 0f) + foot
-        bg.color = Color.argb((op * 230).toInt(), 0x12, 0x18, 0x26)
+        val base = Th.BG
+        bg.color = if (Th.glass) {
+            Color.argb((op * 120).toInt(), 255, 255, 255)
+        } else {
+            Color.argb((op * 230).toInt(), Color.red(base), Color.green(base), Color.blue(base))
+        }
         img.alpha = (op * 230).toInt()
-        val a = 0xFF6EE7F9.toInt()
-        val b = 0xFFA78BFA.toInt()
+        val a = Th.ACC
+        val b = Th.ACC
         fill.shader = LinearGradient(0f, 0f, bw, 0f, a, b, Shader.TileMode.CLAMP)
         ring.shader = LinearGradient(0f, 0f, cs, cs, a, b, Shader.TileMode.CLAMP)
-        wave.shader = LinearGradient(0f, 0f, bw, 0f, 0x336EE7F9, 0x33A78BFA, Shader.TileMode.CLAMP)
+        wave.shader = LinearGradient(0f, 0f, bw, 0f, 0x224C8DFF, 0x224C8DFF, Shader.TileMode.CLAMP)
         gloss.shader = LinearGradient(0f, 0f, 0f, bh, 0x38FFFFFF, 0x05FFFFFF, Shader.TileMode.CLAMP)
         border.shader = LinearGradient(
             0f, 0f, bw, bh,
@@ -141,13 +145,21 @@ class WindView(ctx: Context) : View(ctx) {
             floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.MIRROR
         )
         clip.reset()
-        clip.addRoundRect(0f, 0f, bw, bh, 18 * d, 18 * d, Path.Direction.CW)
+        clip.addRoundRect(0f, 0f, bw, bh, 18 * d * Th.round, 18 * d * Th.round, Path.Direction.CW)
         requestLayout()
         invalidate()
     }
 
+    // minimiza e restaura com animacao: encolhe, troca de forma e cresce de volta
     private fun setCollapsed(on: Boolean) {
-        Prefs.get(context).edit().putBoolean("collapsed", on).apply()
+        animate().cancel()
+        animate().alpha(0f).scaleX(0.7f).scaleY(0.7f).setDuration(140).withEndAction {
+            Prefs.get(context).edit().putBoolean("collapsed", on).apply()
+            scaleX = 0.7f
+            scaleY = 0.7f
+            animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260)
+                .setInterpolator(OvershootInterpolator(1.2f)).start()
+        }.start()
     }
 
     private val cb = object : Choreographer.FrameCallback {
@@ -160,23 +172,6 @@ class WindView(ctx: Context) : View(ctx) {
                 lastT = t
             }
             phase += 0.03f
-            if (Build.VERSION.SDK_INT >= 31) {
-                val bx = abs(vx) * 0.5f
-                val by = abs(vy) * 0.5f
-                if (bx + by > 1.5f) {
-                    setRenderEffect(
-                        RenderEffect.createBlurEffect(
-                            max(bx, 0.1f).coerceAtMost(24f),
-                            max(by, 0.1f).coerceAtMost(24f),
-                            Shader.TileMode.CLAMP
-                        )
-                    )
-                    blurred = true
-                } else if (blurred) {
-                    setRenderEffect(null)
-                    blurred = false
-                }
-            }
             vx *= 0.88f
             vy *= 0.88f
             invalidate()
@@ -318,7 +313,7 @@ class WindView(ctx: Context) : View(ctx) {
             c.drawPath(p, wave)
         }
         c.restore()
-        c.drawRoundRect(0f, 0f, bw, bh, 18 * d, 18 * d, border)
+        c.drawRoundRect(0f, 0f, bw, bh, 18 * d * Th.round, 18 * d * Th.round, border)
 
         val s = stats
         val ic = HudParts.gameIcon(context, s.gamePkg)
