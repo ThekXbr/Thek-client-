@@ -7,11 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.net.ConnectivityManager
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.graphics.Typeface
 import android.view.Gravity
 import android.widget.*
 import kotlin.math.abs
@@ -97,23 +99,44 @@ object Insights {
         }
     }
 
+    private fun batteryIntent(ctx: Context): Intent? =
+        ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+
     fun battery(ctx: Context): String {
-        val i = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val i = batteryIntent(ctx)
         val lv = i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val sc = i?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val t = (i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
         val st = i?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val chg = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
         val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val cur = abs(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)) / 1000
         val pct = if (lv >= 0) lv * 100 / sc else 0
-        return "Bateria $pct%  ·  $t °C  ·  " + (if (chg) "Carregando" else "Descarregando") + "  ·  $cur mA"
+        return "Bateria $pct%  ·  " + (if (chg) "Carregando" else "Descarregando") + "  ·  $cur mA"
+    }
+
+    fun batteryTemp(ctx: Context): Float? {
+        val t = batteryIntent(ctx)?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+        return if (t > 0) t / 10f else null
+    }
+
+    fun thermal(ctx: Context): String {
+        if (Build.VERSION.SDK_INT < 29) return "indisponível"
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+        return when (pm.currentThermalStatus) {
+            PowerManager.THERMAL_STATUS_NONE -> "Normal"
+            PowerManager.THERMAL_STATUS_LIGHT -> "Leve"
+            PowerManager.THERMAL_STATUS_MODERATE -> "Moderado"
+            PowerManager.THERMAL_STATUS_SEVERE -> "Alto"
+            PowerManager.THERMAL_STATUS_CRITICAL -> "Crítico"
+            else -> "Emergência"
+        }
     }
 }
 
 class InsightsPage(ctx: Context) : ScrollView(ctx) {
     private val d = resources.displayMetrics.density
     private val col = LinearLayout(ctx)
+    private val tempTv = TextView(ctx)
     private val batTv = TextView(ctx)
     private val ramTv = TextView(ctx)
     private val wifiBox = LinearLayout(ctx)
@@ -142,6 +165,9 @@ class InsightsPage(ctx: Context) : ScrollView(ctx) {
         v.setTextColor(Th.DIM)
         return v
     }
+
+    private fun temp(v: Float?): String =
+        if (v == null) "indisponível" else String.format("%.1f °C", v)
 
     private fun fill(box: LinearLayout, rows: List<UseRow>) {
         box.removeAllViews()
@@ -181,15 +207,25 @@ class InsightsPage(ctx: Context) : ScrollView(ctx) {
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(px(8), px(12), px(8), px(12))
         val t = TextView(ctx)
-        t.text = "Consumo"
+        t.text = "Consumo e temperatura"
         t.textSize = 20f
         t.typeface = Typeface.DEFAULT_BOLD
         t.setTextColor(Th.TEXT)
         col.addView(t)
+
+        col.addView(head("TEMPERATURA DO APARELHO"))
+        tempTv.textSize = 14f
+        tempTv.typeface = Typeface.MONOSPACE
+        tempTv.setTextColor(Th.TEXT)
+        tempTv.background = Th.card(ctx, 12)
+        tempTv.setPadding(px(14), px(12), px(14), px(12))
+        col.addView(tempTv)
+        col.addView(note("Acima de 45 °C o celular pode reduzir o desempenho. Faça pausas e tire a capinha."))
+
         for (v in listOf(batTv, ramTv)) {
             v.textSize = 13f
             v.setTextColor(Th.TEXT)
-            v.setPadding(0, px(8), 0, 0)
+            v.setPadding(0, px(10), 0, 0)
             col.addView(v)
         }
         col.addView(note("O Android não informa a RAM nem a bateria de cada aplicativo. Abaixo estão os dados que o sistema libera."))
@@ -215,14 +251,24 @@ class InsightsPage(ctx: Context) : ScrollView(ctx) {
     }
 
     fun update() {
-        if (!isShown || busy) return
+        if (!isShown) return
+        val s = Perf.stats
+        val bt = Insights.batteryTemp(context)
+        tempTv.text = "CPU       ${temp(s.cpuTemp)}\n" +
+            "GPU       ${temp(s.gpuTemp)}\n" +
+            "Bateria   ${temp(bt)}\n" +
+            "Estado    ${Insights.thermal(context)}"
+        val hot = maxOf(s.cpuTemp ?: 0f, s.gpuTemp ?: 0f, bt ?: 0f)
+        tempTv.setTextColor(
+            if (hot >= 45f) 0xFFFF6B6B.toInt() else if (hot >= 40f) 0xFFFFB454.toInt() else Th.TEXT
+        )
+        batTv.text = Insights.battery(context)
+        ramTv.text = "RAM em uso: ${s.ramUsedMb} de ${s.ramTotalMb} MB"
+        if (busy) return
         val now = System.currentTimeMillis()
         if (now - last < 5000) return
         last = now
         busy = true
-        val s = Perf.stats
-        batTv.text = Insights.battery(context)
-        ramTv.text = "RAM em uso: ${s.ramUsedMb} de ${s.ramTotalMb} MB"
         Thread {
             val w = Insights.wifi(context)
             val u = Insights.usage(context)
