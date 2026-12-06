@@ -203,7 +203,7 @@ class ByeView(ctx: Context) : LinearLayout(ctx) {
         val a = TextView(ctx)
         a.text = "At\u00E9 logo!"
         a.textSize = 26f
-        a.setTextColor(0xFF6EE7F9.toInt())
+        a.setTextColor(Th.ACC)
         a.typeface = Typeface.DEFAULT_BOLD
         a.gravity = Gravity.CENTER
         addView(a)
