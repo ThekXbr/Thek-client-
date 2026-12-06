@@ -1,96 +1,85 @@
 package com.thek.cliente
 
+import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.view.View
+import kotlin.math.min
 
-object Ico2 {
-    private val p = Paint().apply {
-        isAntiAlias = true
-        style = Paint.Style.STROKE
-        strokeWidth = 3f
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
+// Icones extras desenhados em codigo (grade 24x24)
+class Ico2(ctx: Context, var kind: Int, var col: Int = Color.WHITE) : View(ctx) {
+    companion object {
+        const val DISK = 0
+        const val CHART = 1
+        const val DOWN = 2
+        const val BOLT = 3
+        const val SPARK = 4
     }
 
-    private val fP = Paint().apply {
-        isAntiAlias = true
-        style = Paint.Style.FILL
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onMeasure(w: Int, h: Int) {
+        val s = (24 * resources.displayMetrics.density).toInt()
+        setMeasuredDimension(resolveSize(s, w), resolveSize(s, h))
     }
 
-    fun DISC(canvas: Canvas, x: Float, y: Float, size: Float, color: Int) {
-        p.color = color
+    override fun onDraw(c: Canvas) {
+        val k = min(width, height) / 24f
+        c.save()
+        c.scale(k, k)
+        p.color = col
+        p.strokeWidth = 2f
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeJoin = Paint.Join.ROUND
         p.style = Paint.Style.STROKE
-        val cx = x + size / 2f
-        val cy = y + size / 2f
-        val r = size * 0.4f
-        canvas.drawCircle(cx, cy, r, p)
-        canvas.drawCircle(cx, cy, r * 0.2f, p)
-    }
-
-    fun CHART(canvas: Canvas, x: Float, y: Float, size: Float, color: Int) {
-        p.color = color
-        p.style = Paint.Style.STROKE
-        val pad = size * 0.2f
-        val w = size - pad * 2f
-        val h = size - pad * 2f
-        val l = x + pad
-        val b = y + size - pad
-        
-        canvas.drawLine(l, b, l + w, b, p)
-        canvas.drawLine(l, y + pad, l, b, p)
-        
-        val barW = w * 0.18f
-        fP.color = color
-        canvas.drawRect(l + w * 0.1f, b - h * 0.5f, l + w * 0.1f + barW, b, fP)
-        canvas.drawRect(l + w * 0.4f, b - h * 0.8f, l + w * 0.4f + barW, b, fP)
-        canvas.drawRect(l + w * 0.7f, b - h * 0.65f, l + w * 0.7f + barW, b, fP)
-    }
-
-    fun DOWN(canvas: Canvas, x: Float, y: Float, size: Float, color: Int) {
-        p.color = color
-        p.style = Paint.Style.STROKE
-        val cx = x + size / 2f
-        val pad = size * 0.25f
-        
-        canvas.drawLine(cx, y + pad, cx, y + size - pad * 1.2f, p)
-        
-        val path = Path().apply {
-            moveTo(cx - size * 0.25f, y + size - pad * 1.6f)
-            lineTo(cx, y + size - pad * 1.1f)
-            lineTo(cx + size * 0.25f, y + size - pad * 1.6f)
+        when (kind) {
+            DISK -> {
+                c.drawRoundRect(3f, 5f, 21f, 19f, 3f, 3f, p)
+                c.drawLine(3f, 14f, 21f, 14f, p)
+                p.style = Paint.Style.FILL
+                c.drawCircle(17f, 17f, 1.2f, p)
+            }
+            CHART -> {
+                val l = Path()
+                l.moveTo(3f, 17f)
+                l.lineTo(9f, 11f)
+                l.lineTo(13f, 15f)
+                l.lineTo(21f, 6f)
+                c.drawPath(l, p)
+                c.drawLine(3f, 21f, 21f, 21f, p)
+            }
+            DOWN -> {
+                c.drawLine(12f, 4f, 12f, 16f, p)
+                c.drawLine(6f, 11f, 12f, 17f, p)
+                c.drawLine(18f, 11f, 12f, 17f, p)
+                c.drawLine(5f, 21f, 19f, 21f, p)
+            }
+            SPARK -> {
+                val s = Path()
+                s.moveTo(12f, 2f)
+                s.quadTo(13f, 11f, 22f, 12f)
+                s.quadTo(13f, 13f, 12f, 22f)
+                s.quadTo(11f, 13f, 2f, 12f)
+                s.quadTo(11f, 11f, 12f, 2f)
+                s.close()
+                p.style = Paint.Style.FILL
+                c.drawPath(s, p)
+            }
+            else -> {
+                p.style = Paint.Style.FILL
+                val b = Path()
+                b.moveTo(13f, 2f)
+                b.lineTo(5f, 13f)
+                b.lineTo(11f, 13f)
+                b.lineTo(10f, 22f)
+                b.lineTo(19f, 10f)
+                b.lineTo(13f, 10f)
+                b.close()
+                c.drawPath(b, p)
+            }
         }
-        canvas.drawPath(path, p)
-        
-        canvas.drawLine(x + pad, y + size - pad * 0.8f, x + size - pad, y + size - pad * 0.8f, p)
-    }
-
-    fun BOLT(canvas: Canvas, x: Float, y: Float, size: Float, color: Int) {
-        fP.color = color
-        val path = Path().apply {
-            moveTo(x + size * 0.55f, y + size * 0.1f)
-            lineTo(x + size * 0.15f, y + size * 0.55f)
-            lineTo(x + size * 0.45f, y + size * 0.55f)
-            lineTo(x + size * 0.35f, y + size * 0.9f)
-            lineTo(x + size * 0.85f, y + size * 0.4f)
-            lineTo(x + size * 0.55f, y + size * 0.4f)
-            close()
-        }
-        canvas.drawPath(path, fP)
-    }
-
-    fun SPARK(canvas: Canvas, x: Float, y: Float, size: Float, color: Int) {
-        p.color = color
-        p.style = Paint.Style.STROKE
-        val cx = x + size / 2f
-        val cy = y + size / 2f
-        val r = size * 0.35f
-        
-        canvas.drawLine(cx, y + size * 0.15f, cx, y + size * 0.85f, p)
-        canvas.drawLine(x + size * 0.15f, cy, x + size * 0.85f, cy, p)
-        
-        val off = r * 0.7f
-        canvas.drawLine(cx - off, cy - off, cx + off, cy + off, p)
-        canvas.drawLine(cx - off, cy + off, cx + off, cy - off, p)
+        c.restore()
     }
 }
