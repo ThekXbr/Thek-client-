@@ -1,75 +1,116 @@
 package com.thek.cliente
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Process
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.StatFs
+import android.provider.Settings
 import java.io.File
 
-object Tools {
-    fun Boost(context: Context): String {
-        var freed = 0L
-        try {
-            val cacheDir = context.cacheDir
-            if (cacheDir != null && cacheDir.exists()) {
-                freed += deleteDir(cacheDir)
-            }
-            val extCache = context.externalCacheDir
-            if (extCache != null && extCache.exists()) {
-                freed += deleteDir(extCache)
-            }
-        } catch (_: Exception) {}
+object Boost {
+    private var lastPkg: String? = null
+    private var lastClean = 0L
 
-        try {
-            System.gc()
-            Runtime.getRuntime().gc()
-        } catch (_: Exception) {}
-
-        val mb = freed / (1024 * 1024)
-        return if (mb > 0) "Liberados ${mb}MB de lixo!" else "Memória e cache otimizados!"
+    fun storage(): Pair<Long, Long> {
+        val st = StatFs(Environment.getDataDirectory().path)
+        return Pair(st.availableBytes, st.totalBytes)
     }
 
-    private fun deleteDir(dir: File): Long {
-        var count = 0L
-        val files = dir.listFiles()
-        if (files != null) {
-            for (f in files) {
-                if (f.isDirectory) {
-                    count += deleteDir(f)
-                } else {
-                    val len = f.length()
-                    if (f.delete()) {
-                        count += len
-                    }
-                }
-            }
+    fun gb(b: Long): String = String.format("%.1f GB", b / 1073741824.0)
+
+    private fun del(f: File?): Long {
+        if (f == null || !f.exists()) return 0L
+        var n = 0L
+        if (f.isDirectory) {
+            f.listFiles()?.forEach { n += del(it) }
+        } else if (f.name != "update.apk") {
+            n += f.length()
+            f.delete()
         }
-        return count
+        return n
     }
 
-    fun Connect(context: Context, appName: String) {
-        try {
-            if (appName == "discord") {
-                val intent = context.packageManager.getLaunchIntentForPackage("com.discord")
-                if (intent != null) {
-                    context.startActivity(intent)
-                    return
-                }
-            } else if (appName == "spotify") {
-                val intent = context.packageManager.getLaunchIntentForPackage("com.spotify.music")
-                if (intent != null) {
-                    context.startActivity(intent)
-                    return
-                }
-            }
-        } catch (_: Exception) {}
+    // apaga o cache do proprio app
+    fun cleanCache(ctx: Context): Long = del(ctx.cacheDir) + del(ctx.externalCacheDir)
 
-        val url = if (appName == "discord") "https://discord.com" else "https://open.spotify.com"
-        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun dnd(ctx: Context): Boolean {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!nm.isNotificationPolicyAccessGranted) return false
+        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        return true
+    }
+
+    fun accelerate(ctx: Context, done: (String) -> Unit) {
+        val before = Sampler.freeMb(ctx)
+        Sampler.clean(ctx)
+        cleanCache(ctx)
+        val quiet = dnd(ctx)
+        Thread {
+            Thread.sleep(900)
+            val gain = maxOf(0L, Sampler.freeMb(ctx) - before)
+            val msg = "Pronto! +$gain MB livres" + (if (quiet) " e nao perturbe ativo" else "")
+            Handler(Looper.getMainLooper()).post { done(msg) }
+        }.start()
+    }
+
+    // chamado a cada segundo pelo servico do HUD
+    fun auto(ctx: Context, s: Stats) {
+        val p = Prefs.get(ctx)
+        val now = System.currentTimeMillis()
+        if (p.getBoolean("auto_clean", false) && (s.ramPct ?: 0f) > 85f && now - lastClean > 120000L) {
+            Sampler.clean(ctx)
+            lastClean = now
         }
-        try {
-            context.startActivity(browserIntent)
-        } catch (_: Exception) {}
+        if (p.getBoolean("auto_boost", false) && s.gamePkg != null && s.gamePkg != lastPkg) {
+            accelerate(ctx) { }
+        }
+        lastPkg = s.gamePkg
     }
+}
+
+object Connect {
+    private fun go(ctx: Context, i: Intent) {
+        try {
+            ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun open(ctx: Context, pkg: String, web: String) {
+        val l = ctx.packageManager.getLaunchIntentForPackage(pkg)
+        go(ctx, l ?: Intent(Intent.ACTION_VIEW, Uri.parse(web)))
+    }
+
+    fun discord(ctx: Context) = open(ctx, "com.discord", "https://discord.com/app")
+
+    fun discordLink(ctx: Context, t: String) {
+        val s = t.trim()
+        val url = when {
+            s.startsWith("http") -> s
+            s.startsWith("discord.gg") || s.startsWith("discord.com") -> "https://$s"
+            s.isNotEmpty() && s.all { it.isDigit() } -> "https://discord.com/users/$s"
+            else -> return
+        }
+        go(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
+
+    fun spotify(ctx: Context) = open(ctx, "com.spotify.music", "https://open.spotify.com")
+
+    fun spotifySearch(ctx: Context, q: String) {
+        val s = Uri.encode(q.trim())
+        try {
+            ctx.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:$s"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            go(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/search/$s")))
+        }
+    }
+
+    fun storageSettings(ctx: Context) = go(ctx, Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
 }
