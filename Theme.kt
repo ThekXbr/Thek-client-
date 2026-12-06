@@ -2,6 +2,7 @@ package com.thek.cliente
 
 import android.app.Activity
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -14,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.Toast
 import java.net.URL
@@ -25,10 +27,17 @@ object Th {
     var glass = false
     var accent = 0xFF4C8DFF.toInt()
     var round = 1f
+    var bgBase = 0
 
     val PALETTE = listOf(
         0xFF4C8DFF.toInt(), 0xFF22D3EE.toInt(), 0xFF3FB950.toInt(),
         0xFFF59E0B.toInt(), 0xFFEF4444.toInt(), 0xFFA855F7.toInt()
+    )
+
+    // 0 = fundo padrao do estilo escolhido
+    val BGS = listOf(
+        0, 0xFF000000.toInt(), 0xFF0B1730.toInt(),
+        0xFF1A0F2E.toInt(), 0xFF0F2A1D.toInt(), 0xFF2A1212.toInt()
     )
 
     fun load(c: Context) {
@@ -36,6 +45,16 @@ object Th {
         glass = p.getBoolean("glass", false)
         accent = p.getInt("accent", PALETTE[0])
         round = p.getInt("round", 100) / 100f
+        bgBase = p.getInt("bgcol", 0)
+    }
+
+    // escala da interface: muda a densidade usada pelo app e pelo menu
+    fun wrap(base: Context): Context {
+        val s = Prefs.get(base).getInt("uiscale", 100)
+        if (s == 100) return base
+        val cfg = Configuration(base.resources.configuration)
+        cfg.densityDpi = cfg.densityDpi * s / 100
+        return base.createConfigurationContext(cfg)
     }
 
     fun refresh(c: Context) {
@@ -46,7 +65,8 @@ object Th {
         }
     }
 
-    val BG: Int get() = if (glass) 0xFF0B0E1A.toInt() else 0xFF0F1115.toInt()
+    val BG: Int
+        get() = if (bgBase != 0) bgBase else if (glass) 0xFF0B0E1A.toInt() else 0xFF0F1115.toInt()
     val CARD: Int get() = if (glass) 0x30FFFFFF else 0xFF171A21.toInt()
     val LINE: Int get() = if (glass) 0x55FFFFFF else 0xFF262B35.toInt()
     val DIM: Int get() = if (glass) 0xFFC3CADA.toInt() else 0xFF8B93A5.toInt()
@@ -72,10 +92,33 @@ object Th {
     }
 }
 
+// Animacoes simples e suaves para trocar de aba e abrir paineis
+object Anim {
+    fun show(v: View) {
+        if (v.visibility == View.VISIBLE && v.alpha == 1f) return
+        val d = v.resources.displayMetrics.density
+        v.animate().cancel()
+        v.alpha = 0f
+        v.translationY = 12 * d
+        v.visibility = View.VISIBLE
+        v.animate().alpha(1f).translationY(0f).setDuration(220)
+            .setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    fun hide(v: View) {
+        v.animate().cancel()
+        v.visibility = View.GONE
+        v.alpha = 1f
+        v.translationY = 0f
+    }
+}
+
 // Fundo do app: discreto no estilo Profissional, colorido no Liquid Glass
 class Backdrop(c: Context) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val cols = intArrayOf(0xFF4C8DFF.toInt(), 0xFFA855F7.toInt(), 0xFF22D3EE.toInt(), 0xFFF472B6.toInt())
+    private val cols = intArrayOf(
+        0xFF4C8DFF.toInt(), 0xFFA855F7.toInt(), 0xFF22D3EE.toInt(), 0xFFF472B6.toInt()
+    )
 
     override fun onDraw(cv: Canvas) {
         val t = SystemClock.uptimeMillis() / 1000f
