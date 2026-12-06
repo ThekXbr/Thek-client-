@@ -1,4 +1,3 @@
-
 package com.thek.cliente
 
 import android.content.Context
